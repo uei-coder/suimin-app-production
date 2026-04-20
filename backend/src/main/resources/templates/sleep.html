@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <title>睡眠記録</title>
+    <style>
+        body { font-family: 'Meiryo', sans-serif; padding: 20px; background: #f0f2f5;}
+        .card { background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 10px rgba(0,0,0,0.1); max-width: 1400px; margin: auto; }
+        .nav-controls { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .mode-switch a { padding: 8px 16px; text-decoration: none; background: #e2e8f0; color: #475569; border-radius: 4px; }
+        .mode-switch a.active { background: #3b82f6; color: white; }
+        .page-nav a { font-size: 18px; text-decoration: none; color: #3b82f6; padding: 0 10px; }
+        
+        .form-box { background: #f8fafc; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px; margin-bottom: 20px; }
+        .matrix-wrapper { overflow-x: auto; border: 1px solid #cbd5e1; max-height: 500px; overflow-y: auto; }
+        .matrix-table { border-collapse: collapse; width: 100%; min-width: 1000px; table-layout: fixed; }
+        .matrix-table th, .matrix-table td { border: 1px solid #e2e8f0; height: 35px; position: relative; }
+        .col-hour { background: #f1f5f9; font-size: 10px; text-align: center; }
+        
+       
+        .bar { position: absolute; top: 15%; height: 70%; border-radius: 4px; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+        .bg-sleep { background: #3b82f6; } 
+        .bg-nap { background: #f59e0b; } 
+        .bg-drowsy { background: #ef4444; }
+        
+        
+        .score-label { color: white; font-size: 11px; font-weight: bold; pointer-events: none; }
+        
+        .record-list { margin-top: 30px; width: 100%; border-collapse: collapse; }
+        .record-list td { padding: 12px 8px; border-bottom: 1px solid #eee; }
+        .btn-delete { color: #ef4444; background: white; border: 1px solid #ef4444; border-radius: 4px; cursor: pointer; padding: 4px 8px; }
+        .btn-delete:hover { background: #ef4444; color: white; }
+    </style>
+</head>
+<body>
+<div class="card">
+    <div class="nav-controls">
+        <div class="mode-switch">
+            <a th:href="@{/sleep(date=${selectedDate}, mode='week')}" th:classappend="${mode == 'week' ? 'active' : ''}">週</a>
+            <a th:href="@{/sleep(date=${selectedDate}, mode='month')}" th:classappend="${mode == 'month' ? 'active' : ''}">月</a>
+        </div>
+        <div class="page-nav">
+            <a th:href="@{/sleep(date=${prevDate}, mode=${mode})}">◀︎ 前</a>
+            <span th:text="${#temporals.format(selectedDate, 'yyyy年 MM月')}"></span>
+            <a th:href="@{/sleep(date=${nextDate}, mode=${mode})}">次 ▶︎</a>
+        </div>
+    </div>
+
+    <div class="form-box">
+        <form th:action="@{/save}" method="post">
+            <input type="hidden" name="mode" th:value="${mode}">
+            日付：<input type="date" name="sleepDate" th:value="${selectedDate}" required>
+            時間：<input type="time" name="startTime" required> 〜 <input type="time" name="endTime" required>
+            タイプ：
+            <select name="sleepType">
+                <option value="睡眠">睡眠</option>
+                <option value="昼寝">昼寝</option>
+                <option value="眠気">眠気</option>
+            </select>
+            よく眠れましたか？：
+            <select name="feelingScore">
+                <option th:each="i : ${#numbers.sequence(5, 1)}" th:value="${i}" th:text="${i} + '点'"></option>
+            </select>
+            <button type="submit" style="background: #3b82f6; color: white; border: none; padding: 8px 16px; border-radius: 4px; cursor: pointer;">記録する</button>
+        </form>
+    </div>
+
+    <div class="matrix-wrapper">
+        <table class="matrix-table">
+            <thead> 
+                <tr>
+                    <th style="width:80px;">日付</th>
+                    <th th:each="h : ${#numbers.sequence(0, 23)}" colspan="2" class="col-hour" th:text="${h}"></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr th:each="d : ${dateRange}">
+                    <td th:text="${#temporals.format(d, 'MM/dd')}" style="text-align:center;"></td>
+                    <td th:each="s : ${#numbers.sequence(0, 47)}">
+                        <th:block th:each="r : ${allRecords}">
+                            <div th:if="${r.startTime != null && r.isTimeInSlot(s, d)}"
+                                 class="bar" th:classappend="${r.sleepType == '睡眠' ? 'bg-sleep' : (r.sleepType == '眠気' ? 'bg-drowsy' : 'bg-nap')}"
+                                 th:style="'left:' + ${r.getStartPercent(s, d)} + '%; width:' + ${r.getWidthPercent(s, d)} + '%;'">
+                                <span class="score-label" th:text="${r.feelingScore}"></span>
+                            </div>
+                        </th:block>
+                    </td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <table class="record-list">
+        <thead>
+            <tr style="background: #f8fafc; text-align: left;">
+                
+            </tr>
+        </thead>
+        <tbody>
+            <tr th:each="r : ${allRecords}" th:if="${#lists.contains(dateRange, r.sleepDate)}">
+                <td th:text="${r.sleepDate} + ' ' + ${r.startTime} + '-' + ${r.endTime} + ' [' + ${r.sleepType} + '] 評価：' + ${r.feelingScore} + '点'"></td>
+                <td>
+                    <form th:action="@{/delete}" method="post" onsubmit="return confirm('本当に削除しますか？')">
+                        <input type="hidden" name="id" th:value="${r.id}">
+                        <input type="hidden" name="date" th:value="${selectedDate}">
+                        <input type="hidden" name="mode" th:value="${mode}">
+                        <button type="submit" class="btn-delete">削除</button>
+                    </form>
+                </td>
+            </tr>
+        </tbody>
+    </table>
+</div>
+</body>
+</html>
